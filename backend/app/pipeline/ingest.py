@@ -50,7 +50,7 @@ def upsert_jobs(session: Session, raws: list[RawJob]) -> dict[str, int]:
             continue
         seen.add(key)
         job = session.scalar(select(Job).where(Job.source == raw.source, Job.external_id == raw.external_id))
-        dedupe_key = (raw.title.lower().strip(), raw.company.lower().strip())
+        dedupe_key = (raw.title.lower().strip(), raw.company.lower().strip(), raw.location[:200].lower().strip())
         if job is None and dedupe_key in existing_keys:
             skipped += 1
             continue

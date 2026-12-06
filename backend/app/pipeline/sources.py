@@ -1,5 +1,7 @@
 """Job sources. Each returns a list of RawJob dicts in a common shape.
 
+- Company career boards (see ats.py) are the main source: real postings from 45+ employers.
+
 - Remotive and Jobicy are free and keyless (remote tech jobs open to Canada).
 - Adzuna is free with a sign-up and has Canadian on-site jobs with salaries.
 """
@@ -165,4 +167,11 @@ def fetch_all(settings: Settings) -> tuple[list[RawJob], dict[str, int | str]]:
             except Exception as exc:  # noqa: BLE001 - one bad source shouldn't stop the run
                 log.exception("source %s failed", name)
                 stats[name] = f"error: {type(exc).__name__}"
+        # Real postings straight from company career boards (Greenhouse, Lever, Ashby).
+        from .ats import fetch_companies
+
+        company_jobs, board_stats = fetch_companies(client)
+        out.extend(company_jobs)
+        stats["company_boards"] = len(company_jobs)
+        stats["boards"] = board_stats
     return out, stats

@@ -20,7 +20,7 @@ tells you which skills would open up the most jobs. A salary model, retrained da
 | **Full stack** | Next.js 16 + React 19 + TypeScript frontend; FastAPI + SQLAlchemy 2 + Pydantic backend; REST API with OpenAPI docs at `/docs` |
 | **AI / ML** | TF-IDF + cosine similarity resume matcher blended with skill coverage; ridge regression salary model with held-out evaluation and a baseline; NLP skill extraction over a 100+ skill taxonomy |
 | **Data analytics** | SQL aggregates and pandas for skill share, weekly trends, salary percentiles by skill, co-occurrence lift; interactive Recharts dashboard |
-| **Data engineering** | Daily ETL: fetch from several job APIs, clean HTML, dedupe across sources, normalize salaries to CAD/year, tag seniority/province, load, prune, retrain |
+| **Data engineering** | Daily ETL: fetch 45+ company career boards and job APIs, clean HTML, dedupe across sources, normalize salaries to CAD/year, tag seniority/province, load, prune, retrain |
 | **Software engineering** | pytest suite (extractor, models, every route, idempotent ingest), Ruff lint/format, typed frontend build, modular layout |
 | **Cloud / DevOps** | Docker images for API and web, Docker Compose stack with Postgres, GitHub Actions CI and a scheduled ingest workflow, Render blueprint, free-tier Neon Postgres + Vercel |
 
@@ -32,7 +32,7 @@ flowchart LR
     CRON[Daily ingest job] --> ETL[Fetch, clean, extract skills, normalize salary]
     ETL --> TRAIN[Retrain salary model]
   end
-  APIS[(Remotive / Jobicy / Adzuna APIs)] --> CRON
+  APIS[(Company career boards<br/>Greenhouse / Lever / Ashby<br/>+ Remotive / Jobicy / Adzuna)] --> CRON
   ETL --> PG[(Neon Postgres)]
   TRAIN -->|model + metrics| PG
   PG --> API[FastAPI on Render<br/>analytics + ML endpoints]
@@ -94,7 +94,13 @@ npm run dev                        # http://localhost:3000
 
 ## Data notes
 
-- Sources: Remotive and Jobicy (keyless, remote roles open to Canada) and Adzuna Canada (optional, free key).
+- **Main source: company career boards.** 45 employers hiring in Canada (Shopify-scale startups to big tech: Wealthsimple, Cohere,
+  1Password, Benevity, Neo Financial, Jobber, Geotab, Questrade, Stripe, Databricks and more) publish their open roles through the free,
+  official job board APIs of Greenhouse, Lever and Ashby. JobRadar reads those boards and keeps tech roles located in Canada. The list lives in
+  [`backend/app/pipeline/companies.json`](backend/app/pipeline/companies.json); the **Discover company boards** workflow checks new ones.
+- Extra sources: Remotive and Jobicy (remote roles open to Canada) and Adzuna Canada (optional, free key).
+- Why not LinkedIn? LinkedIn's Job Posting API is only for approved partners to *post* jobs, and scraping it breaks its terms.
+- Salaries come from postings that list one, mostly Canadian pay transparency ranges.
 - Salaries come only from postings that list one and are converted to CAD at fixed rates, so treat them as indicative.
 - Postings older than 120 days are dropped. Demo data is clearly flagged in the UI and deleted automatically on the first real ingest.
 

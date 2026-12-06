@@ -9,7 +9,7 @@ export default function About() {
         power the analytics, and two machine learning models drive the resume matcher and the salary estimator.
       </p>
       <div className="arch">
-        <div><b>1. Ingest</b>GitHub Actions runs a Python ETL job every day. It pulls postings from public job APIs, cleans them and removes duplicates.</div>
+        <div><b>1. Ingest</b>GitHub Actions runs a Python ETL job every day. It reads the official career boards of 45+ companies hiring in Canada (via Greenhouse, Lever and Ashby), cleans the postings and removes duplicates.</div>
         <div><b>2. Enrich</b>A skill taxonomy of 100+ technologies extracts skills; rules tag seniority, province and remote work; salaries are normalised to CAD/year.</div>
         <div><b>3. Store &amp; train</b>Data lands in PostgreSQL. The pipeline retrains the salary model and saves it, with its test metrics, to the database.</div>
         <div><b>4. Serve</b>A FastAPI service (Docker, on Render) exposes analytics and ML endpoints. This Next.js app (on Vercel) visualises them.</div>
