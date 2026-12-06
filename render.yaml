@@ -1,0 +1,13 @@
+# Render Blueprint: New > Blueprint > pick this repo. Free plan.
+services:
+  - type: web
+    name: jobradar-api
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false   # paste your Neon connection string
+      - key: CORS_ORIGINS
+        value: http://localhost:3000

@@ -1,0 +1,33 @@
+# One-command local stack:  docker compose up --build
+# Then load data:           docker compose run --rm api python -m app.pipeline.ingest
+#   (or demo data:          docker compose run --rm api python -m app.pipeline.demo)
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: jobradar
+      POSTGRES_PASSWORD: jobradar
+      POSTGRES_DB: jobradar
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobradar"]
+      interval: 3s
+      retries: 10
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://jobradar:jobradar@db:5432/jobradar
+      CORS_ORIGINS: http://localhost:3000
+      ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}
+      ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
+    ports: ["8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+  web:
+    build:
+      context: ./frontend
+      args: { NEXT_PUBLIC_API_URL: http://localhost:8000 }
+    ports: ["3000:3000"]
+    depends_on: [api]
+volumes:
+  pgdata:

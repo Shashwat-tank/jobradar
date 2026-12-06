@@ -1,0 +1,167 @@
+"""Daily ETL: fetch -> clean -> enrich (skills, seniority, salary) -> load -> retrain.
+
+Run with:  python -m app.pipeline.ingest
+"""
+
+import logging
+from datetime import timedelta
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..db import IngestRun, Job, JobSkill, ModelArtifact, init_db, session_scope, utcnow
+from ..ml import salary as salary_model
+from ..ml.features import looks_remote, parse_salary, province_from_location, seniority_from_title
+from ..ml.skills import clean_text, extract_skills
+from .sources import RawJob, fetch_all
+
+log = logging.getLogger("jobradar.ingest")
+
+# Fixed conversion rates into CAD so salaries are comparable. Approximate on purpose.
+FX_TO_CAD = {"CAD": 1.0, "USD": 1.38, "EUR": 1.50, "GBP": 1.75}
+RETENTION_DAYS = 120
+
+
+def normalize_salary(raw: RawJob) -> tuple[float | None, str | None]:
+    if raw.salary_min or raw.salary_max:
+        lo = raw.salary_min or raw.salary_max
+        hi = raw.salary_max or raw.salary_min
+        amount, currency = (float(lo) + float(hi)) / 2, (raw.salary_currency or "USD").upper()
+    else:
+        amount, currency = parse_salary(raw.salary_text)
+    if amount is None or currency not in FX_TO_CAD:
+        return None, None
+    cad = amount * FX_TO_CAD[currency]
+    if not 20_000 <= cad <= 500_000:
+        return None, None
+    return round(cad, 0), currency
+
+
+def upsert_jobs(session: Session, raws: list[RawJob]) -> dict[str, int]:
+    inserted = updated = skipped = 0
+    seen: set[tuple[str, str]] = set()
+    # Cross-source dedupe on (normalized title, company).
+    existing_keys = {(t.lower().strip(), c.lower().strip()) for t, c in session.execute(select(Job.title, Job.company)).all()}
+    for raw in raws:
+        key = (raw.source, raw.external_id)
+        if key in seen or not raw.title:
+            skipped += 1
+            continue
+        seen.add(key)
+        job = session.scalar(select(Job).where(Job.source == raw.source, Job.external_id == raw.external_id))
+        dedupe_key = (raw.title.lower().strip(), raw.company.lower().strip())
+        if job is None and dedupe_key in existing_keys:
+            skipped += 1
+            continue
+        description = clean_text(raw.description)
+        salary, currency = normalize_salary(raw)
+        fields = dict(
+            title=raw.title.strip()[:300],
+            company=(raw.company or "Unknown").strip()[:200],
+            location=raw.location[:200],
+            province=province_from_location(raw.location),
+            remote=raw.remote if raw.remote is not None else looks_remote(raw.location, raw.title),
+            url=raw.url[:1000],
+            description=description,
+            category=raw.category,
+            seniority=seniority_from_title(raw.title),
+            salary_annual=salary,
+            salary_currency=currency,
+            posted_at=raw.posted_at,
+        )
+        if job is None:
+            job = Job(source=raw.source, external_id=raw.external_id, **fields)
+            session.add(job)
+            inserted += 1
+            existing_keys.add(dedupe_key)
+        else:
+            for k, v in fields.items():
+                setattr(job, k, v)
+            job.skills.clear()
+            updated += 1
+        session.flush()
+        for hit in extract_skills(f"{raw.title} {description}"):
+            job.skills.append(JobSkill(skill=hit.name, category=hit.category))
+    return {"inserted": inserted, "updated": updated, "skipped": skipped}
+
+
+def prune(session: Session) -> int:
+    cutoff = utcnow() - timedelta(days=RETENTION_DAYS)
+    result = session.execute(delete(Job).where(Job.posted_at < cutoff))
+    return result.rowcount or 0
+
+
+def remove_demo(session: Session) -> int:
+    """Generated demo postings make way as soon as real ones arrive."""
+    removed = session.execute(delete(Job).where(Job.source == "demo")).rowcount or 0
+    if removed:
+        # Models trained on demo data shouldn't outlive it.
+        session.execute(delete(ModelArtifact))
+    return removed
+
+
+def training_rows(session: Session) -> list[dict]:
+    jobs = session.scalars(select(Job).where(Job.salary_annual.is_not(None))).all()
+    return [
+        {
+            "title": j.title,
+            "skills": [s.skill for s in j.skills],
+            "seniority": j.seniority,
+            "province": j.province,
+            "remote": j.remote,
+            "salary": j.salary_annual,
+        }
+        for j in jobs
+    ]
+
+
+def retrain(session: Session) -> dict:
+    model = salary_model.train(training_rows(session))
+    if model is None:
+        return {"trained": False, "reason": f"need at least {salary_model.MIN_TRAINING_ROWS} salaried jobs"}
+    session.add(ModelArtifact(name="salary", metrics=model.metrics, blob=model.dumps()))
+    # Keep the five newest artifacts.
+    old = session.scalars(
+        select(ModelArtifact.id).where(ModelArtifact.name == "salary").order_by(ModelArtifact.created_at.desc()).offset(5)
+    ).all()
+    if old:
+        session.execute(delete(ModelArtifact).where(ModelArtifact.id.in_(old)))
+    return {"trained": True, **model.metrics}
+
+
+def run(raws: list[RawJob] | None = None) -> dict:
+    init_db()
+    settings = get_settings()
+    with session_scope() as session:
+        run_row = IngestRun()
+        session.add(run_row)
+        session.commit()
+        try:
+            source_stats: dict = {}
+            if raws is None:
+                raws, source_stats = fetch_all(settings)
+            stats = {"sources": source_stats, **upsert_jobs(session, raws)}
+            stats["pruned"] = prune(session)
+            if any(r.source != "demo" for r in raws):
+                stats["demo_removed"] = remove_demo(session)
+            session.commit()
+            stats["model"] = retrain(session)
+            run_row.status = "ok"
+            run_row.stats = stats
+        except Exception as exc:
+            session.rollback()
+            run_row.status = "failed"
+            run_row.stats = {"error": repr(exc)}
+            raise
+        finally:
+            run_row.finished_at = utcnow()
+            session.merge(run_row)
+            session.commit()
+    log.info("ingest finished: %s", stats)
+    return stats
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    print(run())
