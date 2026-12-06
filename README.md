@@ -94,7 +94,7 @@ npm run dev                        # http://localhost:3000
 
 ## Data notes
 
-- **Main source: company career boards.** 45 employers hiring in Canada (Shopify-scale startups to big tech: Wealthsimple, Cohere,
+- **Main source: company career boards.** 45 employers hiring in Canada (Canadian startups to big tech: Wealthsimple, Cohere,
   1Password, Benevity, Neo Financial, Jobber, Geotab, Questrade, Stripe, Databricks and more) publish their open roles through the free,
   official job board APIs of Greenhouse, Lever and Ashby. JobRadar reads those boards and keeps tech roles located in Canada. The list lives in
   [`backend/app/pipeline/companies.json`](backend/app/pipeline/companies.json); the **Discover company boards** workflow checks new ones.
