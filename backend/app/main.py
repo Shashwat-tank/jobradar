@@ -1,4 +1,5 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -14,6 +15,10 @@ logging.basicConfig(level=logging.INFO)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    url = get_settings().sqlalchemy_url
+    logging.getLogger("jobradar").info("database backend: %s", url.split(":", 1)[0])
+    if url.startswith("sqlite") and os.environ.get("RENDER"):
+        raise RuntimeError("DATABASE_URL is not set on Render. Add it under Environment (key DATABASE_URL, no quotes).")
     init_db()
     yield
 

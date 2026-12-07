@@ -102,3 +102,10 @@ def test_real_data_replaces_demo(seeded):
     assert ov["sources"] == {"remotive": 1}
     job = seeded.get("/api/jobs").json()["items"][0]
     assert set(job["skills"]) >= {"Python", "Django", "PostgreSQL"}
+
+
+def test_database_url_quotes_are_stripped(monkeypatch):
+    from app.config import Settings
+
+    s = Settings(database_url='"postgresql://u:p@host/db?sslmode=require"')
+    assert s.sqlalchemy_url == "postgresql+psycopg://u:p@host/db?sslmode=require"

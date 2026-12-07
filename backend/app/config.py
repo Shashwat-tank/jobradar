@@ -19,7 +19,8 @@ class Settings(BaseSettings):
 
     @property
     def sqlalchemy_url(self) -> str:
-        url = self.database_url
+        # Tolerate values pasted with surrounding quotes or spaces (common when copying from a .env file).
+        url = self.database_url.strip().strip('"').strip("'").strip()
         # Neon/Render hand out postgres:// URLs; SQLAlchemy wants the psycopg dialect.
         if url.startswith("postgres://"):
             url = "postgresql+psycopg://" + url[len("postgres://") :]
