@@ -40,6 +40,7 @@ def normalize_salary(raw: RawJob) -> tuple[float | None, str | None]:
 def upsert_jobs(session: Session, raws: list[RawJob]) -> dict[str, int]:
     inserted = updated = skipped = 0
     seen: set[tuple[str, str]] = set()
+    cutoff = utcnow() - timedelta(days=RETENTION_DAYS)
     # Cross-source dedupe on (normalized title, company, location).
     existing_keys = {
         (t.lower().strip(), c.lower().strip(), loc.lower().strip())
@@ -47,7 +48,7 @@ def upsert_jobs(session: Session, raws: list[RawJob]) -> dict[str, int]:
     }
     for raw in raws:
         key = (raw.source, raw.external_id)
-        if key in seen or not raw.title:
+        if key in seen or not raw.title or raw.posted_at < cutoff:
             skipped += 1
             continue
         seen.add(key)
