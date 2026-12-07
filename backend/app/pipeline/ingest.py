@@ -18,8 +18,6 @@ from .sources import RawJob, fetch_all
 
 log = logging.getLogger("jobradar.ingest")
 
-# Fixed conversion rates into CAD so salaries are comparable. Approximate on purpose.
-FX_TO_CAD = {"CAD": 1.0, "USD": 1.38, "EUR": 1.50, "GBP": 1.75}
 RETENTION_DAYS = 120
 
 
@@ -30,9 +28,10 @@ def normalize_salary(raw: RawJob) -> tuple[float | None, str | None]:
         amount, currency = (float(lo) + float(hi)) / 2, (raw.salary_currency or "USD").upper()
     else:
         amount, currency = parse_salary(raw.salary_text)
-    if amount is None or currency not in FX_TO_CAD:
+    # Only CAD pay is kept: USD ranges on "Canada or US" listings are US pay bands and skew Canadian salaries upward.
+    if amount is None or currency != "CAD":
         return None, None
-    cad = amount * FX_TO_CAD[currency]
+    cad = amount
     if not 20_000 <= cad <= 500_000:
         return None, None
     return round(cad, 0), currency

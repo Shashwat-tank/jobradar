@@ -2,6 +2,8 @@
 
 **Canadian tech job market analytics with ML-powered resume matching.**
 
+**Live demo:** [jobradar-self.vercel.app](https://jobradar-self.vercel.app) · **API docs:** [jobradar-api-bx8b.onrender.com/docs](https://jobradar-api-bx8b.onrender.com/docs) (free tier: the API may take ~50 s to wake up)
+
 JobRadar collects software, data and cloud job postings every day, pulls the skills out of each one, and turns them into a live dashboard: which
 skills employers want, how demand is shifting week to week, and what each skill pays. Paste your resume and it ranks current postings by fit and
 tells you which skills would open up the most jobs. A salary model, retrained daily, estimates pay for any role.

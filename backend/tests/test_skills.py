@@ -52,3 +52,9 @@ def test_parse_salary():
     assert parse_salary("$45/hour")[0] == 45 * 2080
     assert parse_salary("Competitive") == (None, None)
     assert parse_salary(None) == (None, None)
+
+
+def test_boilerplate_security_is_not_a_skill():
+    assert "Security" not in names("We will not ask for your social security number. Benefits include job security.")
+    assert "Security" in names("Experience with application security and OWASP top 10")
+    assert "System Design" not in names("Build scalable products")

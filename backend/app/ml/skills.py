@@ -122,8 +122,24 @@ TAXONOMY: dict[str, tuple[str, list[str]]] = {
     # practices
     "Agile": ("practice", ["agile", "scrum", "kanban"]),
     "Testing": ("practice", ["unit tests?", "unit testing", "tdd", "pytest", "jest", "cypress", "playwright", "selenium"]),
-    "System Design": ("practice", ["system design", "distributed systems", "scalab(?:le|ility)"]),
-    "Security": ("practice", ["security", "oauth", "owasp", "iam"]),
+    "System Design": ("practice", ["system design", "distributed systems"]),
+    # Plain "security" is everywhere in boilerplate (social security, security clearance), so only count real practice.
+    "Security": (
+        "practice",
+        [
+            "application security",
+            "appsec",
+            "cyber ?security",
+            "infosec",
+            "information security",
+            "security engineering",
+            "owasp",
+            "oauth",
+            "penetration testing",
+            "threat modeling",
+            "vulnerability management",
+        ],
+    ),
 }
 
 # Patterns for ambiguous names, matched case-sensitively against the raw text.

@@ -155,6 +155,6 @@ def locations(session: Session, days=None) -> list[dict]:
     ).all()
     counts: dict[str, int] = {}
     for prov, remote, n in rows:
-        key = prov or ("Remote" if remote else "Other")
+        key = prov or ("Remote" if remote else "Canada (city not listed)")
         counts[key] = counts.get(key, 0) + n
     return [{"location": k, "jobs": v} for k, v in sorted(counts.items(), key=lambda kv: -kv[1])]
