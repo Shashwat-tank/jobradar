@@ -16,6 +16,7 @@ class JobOut(BaseModel):
     category: str | None
     salary_annual: float | None
     posted_at: datetime
+    closed: bool = False
     skills: list[str]
 
 

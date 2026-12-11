@@ -28,6 +28,7 @@ export type Job = {
   category: string | null;
   salary_annual: number | null;
   posted_at: string;
+  closed?: boolean;
   skills: string[];
 };
 export type JobDetail = Job & { description: string };

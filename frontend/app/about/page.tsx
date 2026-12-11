@@ -29,8 +29,10 @@ export default function About() {
       </ul>
       <h2>Data notes</h2>
       <p>
-        Salaries come only from postings that list one, converted to CAD with fixed exchange rates, so treat them as indicative. Postings older than
-        120 days are dropped so the dashboard reflects the current market.
+        Salaries come only from postings that list pay in Canadian dollars, so treat them as indicative. Every daily refresh checks each company&apos;s
+        board again: a job that is no longer listed is marked closed and disappears from the job list, resume matching and the headline numbers.
+        Closed postings stay in the weekly trends and pay figures, since they were real demand when posted, and everything older than 120 days is
+        dropped.
       </p>
     </div>
   );

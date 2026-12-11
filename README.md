@@ -104,7 +104,7 @@ npm run dev                        # http://localhost:3000
 - Why not LinkedIn? LinkedIn's Job Posting API is only for approved partners to *post* jobs, and scraping it breaks its terms.
 - Salaries come from postings that list one, mostly Canadian pay transparency ranges.
 - Salaries come only from postings that list one and are converted to CAD at fixed rates, so treat them as indicative.
-- Postings older than 120 days are dropped. Demo data is clearly flagged in the UI and deleted automatically on the first real ingest.
+- Each refresh re-reads every board; a posting that's no longer listed is marked closed (`closed_at`) and hidden from the job list, resume matching and headline stats. Trends and pay keep closed postings. Postings older than 120 days are dropped. Demo data is clearly flagged in the UI and deleted automatically on the first real ingest.
 
 ---
 

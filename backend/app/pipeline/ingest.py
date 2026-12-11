@@ -6,7 +6,7 @@ Run with:  python -m app.pipeline.ingest
 import logging
 from datetime import timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -14,6 +14,7 @@ from ..db import IngestRun, Job, JobSkill, ModelArtifact, init_db, session_scope
 from ..ml import salary as salary_model
 from ..ml.features import looks_remote, parse_salary, province_from_location, seniority_from_title
 from ..ml.skills import clean_text, extract_skills
+from .ats import load_companies
 from .sources import RawJob, fetch_all
 
 log = logging.getLogger("jobradar.ingest")
@@ -72,6 +73,7 @@ def upsert_jobs(session: Session, raws: list[RawJob]) -> dict[str, int]:
             salary_annual=salary,
             salary_currency=currency,
             posted_at=raw.posted_at,
+            closed_at=None,  # listed again, so it's open
         )
         if job is None:
             job = Job(source=raw.source, external_id=raw.external_id, **fields)
@@ -87,6 +89,39 @@ def upsert_jobs(session: Session, raws: list[RawJob]) -> dict[str, int]:
         for hit in extract_skills(f"{raw.title} {description}"):
             job.skills.append(JobSkill(skill=hit.name, category=hit.category))
     return {"inserted": inserted, "updated": updated, "skipped": skipped}
+
+
+def fetched_scopes(source_stats: dict) -> list[tuple[str, str | None]]:
+    """Which (source, company) listings were fetched in full this run. company=None means the whole source.
+
+    Only these can tell us a job was closed: a board that errored or wasn't fetched says nothing.
+    """
+    scopes: list[tuple[str, str | None]] = []
+    for name in ("remotive", "jobicy", "adzuna"):
+        if isinstance(source_stats.get(name), int) and source_stats[name] > 0:
+            scopes.append((name, None))
+    boards = source_stats.get("boards") or {}
+    for ats, companies in load_companies().items():
+        for company in companies:
+            if isinstance(boards.get(f"{ats}:{company['slug']}"), int):
+                scopes.append((ats, company["name"]))
+    return scopes
+
+
+def close_missing(session: Session, raws: list[RawJob], scopes: list[tuple[str, str | None]]) -> int:
+    """Mark jobs closed when their company's board (or feed) no longer lists them."""
+    seen = {(r.source, r.external_id) for r in raws}
+    now = utcnow()
+    closed = 0
+    for source, company in scopes:
+        stmt = select(Job.id, Job.external_id).where(Job.source == source, Job.closed_at.is_(None))
+        if company is not None:
+            stmt = stmt.where(Job.company == company)
+        gone = [jid for jid, ext in session.execute(stmt).all() if (source, ext) not in seen]
+        if gone:
+            session.execute(update(Job).where(Job.id.in_(gone)).values(closed_at=now))
+            closed += len(gone)
+    return closed
 
 
 def prune(session: Session) -> int:
@@ -133,7 +168,7 @@ def retrain(session: Session) -> dict:
     return {"trained": True, **model.metrics}
 
 
-def run(raws: list[RawJob] | None = None) -> dict:
+def run(raws: list[RawJob] | None = None, source_stats: dict | None = None) -> dict:
     init_db()
     settings = get_settings()
     with session_scope() as session:
@@ -141,10 +176,11 @@ def run(raws: list[RawJob] | None = None) -> dict:
         session.add(run_row)
         session.commit()
         try:
-            source_stats: dict = {}
+            source_stats = source_stats or {}
             if raws is None:
                 raws, source_stats = fetch_all(settings)
             stats = {"sources": source_stats, **upsert_jobs(session, raws)}
+            stats["closed"] = close_missing(session, raws, fetched_scopes(source_stats))
             stats["pruned"] = prune(session)
             if any(r.source != "demo" for r in raws):
                 stats["demo_removed"] = remove_demo(session)

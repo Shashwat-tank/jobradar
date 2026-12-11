@@ -14,6 +14,8 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    inspect,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
@@ -48,6 +50,8 @@ class Job(Base):
     salary_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
     posted_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     ingested_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # Set when the posting disappears from its source (the company closed it). Closed jobs stay a while for trends.
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
 
     skills: Mapped[list["JobSkill"]] = relationship(back_populates="job", cascade="all, delete-orphan")
 
@@ -116,7 +120,14 @@ def reset_engine() -> None:
 
 
 def init_db() -> None:
-    Base.metadata.create_all(get_engine())
+    engine = get_engine()
+    Base.metadata.create_all(engine)
+    # create_all doesn't add columns to existing tables; add the ones introduced after launch.
+    cols = {c["name"] for c in inspect(engine).get_columns("jobs")}
+    if "closed_at" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE jobs ADD COLUMN closed_at TIMESTAMP"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_jobs_closed_at ON jobs (closed_at)"))
 
 
 def session_scope() -> Session:

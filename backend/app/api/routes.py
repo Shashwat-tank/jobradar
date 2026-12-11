@@ -31,6 +31,7 @@ def job_out(job: Job) -> JobOut:
         category=job.category,
         salary_annual=job.salary_annual,
         posted_at=job.posted_at,
+        closed=job.closed_at is not None,
         skills=sorted(s.skill for s in job.skills),
     )
 
@@ -103,7 +104,7 @@ def list_jobs(
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_session),
 ):
-    stmt = select(Job)
+    stmt = select(Job).where(Job.closed_at.is_(None))
     if q:
         like = f"%{q.lower()}%"
         stmt = stmt.where(or_(func.lower(Job.title).like(like), func.lower(Job.company).like(like)))
@@ -134,7 +135,13 @@ def get_job(job_id: int, db: Session = Depends(get_session)):
 
 
 def _run_match(db: Session, resume_text: str, seniority: str | None, top_k: int) -> MatchResponse:
-    stmt = select(Job).options(selectinload(Job.skills)).order_by(Job.posted_at.desc()).limit(MAX_MATCH_POOL)
+    stmt = (
+        select(Job)
+        .where(Job.closed_at.is_(None))
+        .options(selectinload(Job.skills))
+        .order_by(Job.posted_at.desc())
+        .limit(MAX_MATCH_POOL)
+    )
     if seniority:
         stmt = stmt.where(Job.seniority == seniority)
     jobs = db.scalars(stmt).all()

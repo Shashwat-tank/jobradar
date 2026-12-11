@@ -109,3 +109,47 @@ def test_database_url_quotes_are_stripped(monkeypatch):
 
     s = Settings(database_url='"postgresql://u:p@host/db?sslmode=require"')
     assert s.sqlalchemy_url == "postgresql+psycopg://u:p@host/db?sslmode=require"
+
+
+def test_jobs_closed_on_the_board_are_hidden(client):
+    from datetime import UTC, datetime
+
+    from app.pipeline.ingest import run
+    from app.pipeline.sources import RawJob
+
+    now = datetime.now(UTC).replace(tzinfo=None)
+
+    def job(source, ext, company, title):
+        return RawJob(
+            source=source,
+            external_id=ext,
+            title=title,
+            company=company,
+            location="Toronto, ON",
+            url=f"https://example.com/{ext}",
+            description="Python and AWS.",
+            posted_at=now,
+        )
+
+    a = job("greenhouse", "a", "Faire", "Backend Engineer")
+    b = job("greenhouse", "b", "Faire", "Data Engineer")
+    w = job("lever", "w", "Wave", "Frontend Engineer")
+    run([a, b, w], {"boards": {"greenhouse:faire": 2, "lever:waveapps": 1}})
+    assert client.get("/api/overview").json()["total_jobs"] == 3
+
+    # Faire closed "b"; Wave's board failed this time, so its job must stay open.
+    stats = run([a], {"boards": {"greenhouse:faire": 1, "lever:waveapps": "error: ConnectError"}})
+    assert stats["closed"] == 1
+    titles = {j["title"] for j in client.get("/api/jobs").json()["items"]}
+    assert titles == {"Backend Engineer", "Frontend Engineer"}
+    assert client.get("/api/overview").json()["total_jobs"] == 2
+    assert (
+        client.post("/api/match", json={"resume_text": "Data engineer with Python and AWS experience " * 3}).json()[
+            "jobs_considered"
+        ]
+        == 2
+    )
+
+    # It comes back if the company re-posts it.
+    run([a, b], {"boards": {"greenhouse:faire": 2}})
+    assert client.get("/api/overview").json()["total_jobs"] == 3

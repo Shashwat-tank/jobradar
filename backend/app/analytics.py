@@ -18,7 +18,9 @@ def _since(days: int | None):
     return utcnow() - timedelta(days=days) if days else None
 
 
-def _job_filter(stmt: Select, days: int | None = None, seniority: str | None = None) -> Select:
+def _job_filter(stmt: Select, days: int | None = None, seniority: str | None = None, open_only: bool = True) -> Select:
+    if open_only:
+        stmt = stmt.where(Job.closed_at.is_(None))
     if since := _since(days):
         stmt = stmt.where(Job.posted_at >= since)
     if seniority:
@@ -29,7 +31,7 @@ def _job_filter(stmt: Select, days: int | None = None, seniority: str | None = N
 def overview(session: Session, days: int | None = None) -> dict:
     total = session.scalar(_job_filter(select(func.count(Job.id)), days)) or 0
     companies = session.scalar(_job_filter(select(func.count(func.distinct(Job.company))), days)) or 0
-    new_7d = session.scalar(select(func.count(Job.id)).where(Job.posted_at >= utcnow() - timedelta(days=7))) or 0
+    new_7d = session.scalar(_job_filter(select(func.count(Job.id)).where(Job.posted_at >= utcnow() - timedelta(days=7)))) or 0
     remote = session.scalar(_job_filter(select(func.count(Job.id)).where(Job.remote.is_(True)), days)) or 0
     entry = session.scalar(_job_filter(select(func.count(Job.id)).where(Job.seniority.in_(["entry", "intern"])), days)) or 0
     salaries = pd.Series(
@@ -66,13 +68,14 @@ def top_skills(session: Session, days=None, category=None, seniority=None, limit
     return [{"skill": s, "category": c, "jobs": n, "share": round(n / total, 3) if total else 0} for s, c, n in rows]
 
 
-def _skill_frame(session: Session, days=None, seniority=None) -> pd.DataFrame:
+def _skill_frame(session: Session, days=None, seniority=None, open_only: bool = True) -> pd.DataFrame:
     stmt = _job_filter(
         select(Job.id.label("job_id"), Job.posted_at, Job.seniority, Job.salary_annual, JobSkill.skill, JobSkill.category).join(
             JobSkill, JobSkill.job_id == Job.id
         ),
         days,
         seniority,
+        open_only,
     )
     return pd.DataFrame(session.execute(stmt).all(), columns=["job_id", "posted_at", "seniority", "salary", "skill", "category"])
 
@@ -88,7 +91,7 @@ def skill_trends(session: Session, skills: list[str], weeks: int = 12) -> dict:
     per_week = jobs.groupby("week")["job_id"].nunique()
     # A partial week at the edge of the window has too few postings to give a stable share.
     per_week = per_week[per_week >= max(3, int(per_week.median() * 0.25))]
-    df = _skill_frame(session, days=weeks * 7)
+    df = _skill_frame(session, days=weeks * 7, open_only=False)
     df = df[df["skill"].isin(skills)]
     df["week"] = pd.to_datetime(df["posted_at"]).dt.to_period("W-SUN").dt.start_time
     counts = df.groupby(["week", "skill"])["job_id"].nunique().unstack(fill_value=0).reindex(per_week.index, fill_value=0)
@@ -101,7 +104,8 @@ def skill_trends(session: Session, skills: list[str], weeks: int = 12) -> dict:
 
 
 def salary_by_skill(session: Session, days=None, min_jobs: int = 5, limit: int = 20) -> list[dict]:
-    df = _skill_frame(session, days).dropna(subset=["salary"])
+    # Pay uses every posting from the window, closed ones included, for a steadier median.
+    df = _skill_frame(session, days, open_only=False).dropna(subset=["salary"])
     if df.empty:
         return []
     g = df.groupby(["skill", "category"])["salary"]
